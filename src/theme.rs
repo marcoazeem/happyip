@@ -1,6 +1,7 @@
-//! HappyIP's look: the icon's sky blue as the accent colour, roomier spacing
-//! and rounded controls, in a light and a dark version that follow the
-//! system theme. Plus the few custom widgets the window is built from.
+//! HappyIP's look: the icon's yellow as the accent colour (a deeper gold in
+//! light mode, so it still reads as text on white), roomier spacing and
+//! rounded controls, in a light and a dark version that follow the system
+//! theme. Plus the few custom widgets the window is built from.
 
 use eframe::egui::{self, Color32, CornerRadius, FontId, Frame, Margin, RichText, Stroke, TextStyle, Theme, Ui, Visuals};
 
@@ -37,15 +38,15 @@ const fn hex(rgb: u32) -> Color32 {
 }
 
 pub const DARK: Palette = Palette {
-    accent: hex(0x7CCBEA),
-    on_accent: hex(0x0B1A21),
+    accent: hex(0xF4D44D),
+    on_accent: hex(0x1F1A05),
     chrome: hex(0x1B1E23),
     canvas: hex(0x141619),
     card: hex(0x23272E),
     well: hex(0x121417),
     border: hex(0x2B3038),
     good: hex(0x3DBE78),
-    warn: hex(0xE0A93B),
+    warn: hex(0xF0883E),
     bad: hex(0xE5604A),
     stripe: hex(0x191B1F),
     input: hex(0x101215),
@@ -53,12 +54,12 @@ pub const DARK: Palette = Palette {
     control_border: hex(0x343A44),
     hover: hex(0x313741),
     pressed: hex(0x3A414D),
-    selection: hex(0x1D4A61),
-    selection_text: hex(0xE3F5FC),
+    selection: hex(0x4A3D10),
+    selection_text: hex(0xFFF3C4),
 };
 
 pub const LIGHT: Palette = Palette {
-    accent: hex(0x1B7DB4),
+    accent: hex(0x946A00),
     on_accent: hex(0xFFFFFF),
     chrome: hex(0xF3F5F8),
     canvas: hex(0xFFFFFF),
@@ -66,7 +67,7 @@ pub const LIGHT: Palette = Palette {
     well: hex(0xE6EAEF),
     border: hex(0xDDE2E8),
     good: hex(0x23964F),
-    warn: hex(0xB7791F),
+    warn: hex(0xC05A12),
     bad: hex(0xCC3D2A),
     stripe: hex(0xF6F8FA),
     input: hex(0xFFFFFF),
@@ -74,8 +75,8 @@ pub const LIGHT: Palette = Palette {
     control_border: hex(0xD3D9E0),
     hover: hex(0xEDF1F5),
     pressed: hex(0xE1E7EE),
-    selection: hex(0xD5EDFA),
-    selection_text: hex(0x0B4566),
+    selection: hex(0xFCEFB8),
+    selection_text: hex(0x5C4300),
 };
 
 pub fn palette(ui: &Ui) -> Palette {
