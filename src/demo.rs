@@ -145,6 +145,48 @@ fn extras(r: &mut HostResult) {
     }
 }
 
+/// Fictional Wi-Fi networks around the demo office.
+pub fn wifi() -> crate::wifi::WifiScan {
+    use crate::wifi::{AccessPoint, Band, Standard, WifiScan};
+    // (name, BSSID, dBm, channel, band, width, security, standard, connected)
+    type Ap = (&'static str, &'static str, i32, u32, Band, u32, &'static str, Standard, bool);
+    const APS: &[Ap] = &[
+        ("Corp-Office", "00:15:6D:3A:20:11", -48, 36, Band::G5, 80, "WPA2/WPA3 Personal", Standard::Ax, true),
+        ("Corp-Office", "00:15:6D:3A:20:10", -55, 6, Band::G2_4, 20, "WPA2/WPA3 Personal", Standard::Ax, false),
+        ("Corp-Office", "00:15:6D:3A:31:11", -67, 149, Band::G5, 80, "WPA2/WPA3 Personal", Standard::Ax, false),
+        ("Corp-Office", "00:15:6D:3A:40:21", -61, 37, Band::G6, 160, "WPA3 Personal", Standard::Ax, false),
+        ("Corp-Secure", "02:15:6D:3A:20:11", -49, 36, Band::G5, 80, "WPA2 Enterprise", Standard::Ax, false),
+        ("Corp-Guest", "06:15:6D:3A:20:11", -50, 36, Band::G5, 80, "OWE (Enhanced Open)", Standard::Ax, false),
+        ("Corp-IoT", "0A:15:6D:3A:20:10", -56, 6, Band::G2_4, 20, "WPA2 Personal", Standard::Ax, false),
+        ("", "00:18:0A:7C:44:02", -71, 44, Band::G5, 40, "WPA2 Personal", Standard::Ac, false),
+        ("DIRECT-30-Brother MFC", "3E:2A:F4:0B:11:30", -63, 6, Band::G2_4, 20, "WPA2 Personal", Standard::N, false),
+        ("Lumen Cafe Free WiFi", "00:14:78:9E:51:07", -78, 11, Band::G2_4, 20, "Open", Standard::N, false),
+        ("Lumen Cafe Staff", "00:14:78:9E:51:08", -79, 11, Band::G2_4, 20, "WPA2 Personal", Standard::N, false),
+        ("Suite-4B", "08:9B:F1:62:0C:3D", -74, 1, Band::G2_4, 20, "WPA/WPA2 Personal", Standard::Ac, false),
+        ("Suite-4B", "08:9B:F1:62:0C:3E", -81, 100, Band::G5, 80, "WPA2 Personal", Standard::Ac, false),
+        ("Harbor Dental", "00:09:5B:12:EE:41", -84, 1, Band::G2_4, 20, "WPA2 Personal", Standard::N, false),
+        ("printer-setup", "00:04:0E:55:91:02", -88, 11, Band::G2_4, 20, "WEP", Standard::G, false),
+    ];
+    let networks = APS
+        .iter()
+        .map(|&(ssid, bssid, dbm, channel, band, width, security, standard, connected)| AccessPoint {
+            ssid: (!ssid.is_empty()).then(|| ssid.to_string()),
+            bssid: Some(bssid.to_string()),
+            vendor: Some(bssid).filter(|b| !identify::is_randomized_mac(b)).and_then(identify::vendor),
+            signal_dbm: Some(dbm),
+            noise_dbm: Some(-92),
+            channel: Some(channel),
+            band: Some(band),
+            width_mhz: Some(width),
+            security: Some(security.to_string()),
+            standard: Some(standard),
+            connected,
+            ..Default::default()
+        })
+        .collect();
+    WifiScan { interface: Some("Wi-Fi".into()), networks, location_blocked: false }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

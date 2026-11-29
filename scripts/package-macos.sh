@@ -46,12 +46,25 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>HappyIP scans your local network to list devices.</string>
+  <key>NSLocationUsageDescription</key><string>macOS shows the names of nearby Wi-Fi networks only to apps allowed to use Location Services. HappyIP doesn't use or store your location.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>macOS shows the names of nearby Wi-Fi networks only to apps allowed to use Location Services. HappyIP doesn't use or store your location.</string>
+</dict></plist>
+EOF
+
+# The hardened runtime blocks Location Services (needed for Wi-Fi network
+# names) unless the app is entitled to ask for them.
+ENTITLEMENTS=$(mktemp)
+cat > "$ENTITLEMENTS" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.security.personal-information.location</key><true/>
 </dict></plist>
 EOF
 
 if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   # Developer ID signature with the hardened runtime, as notarization requires.
-  codesign --force --deep --options runtime --timestamp --sign "$MACOS_SIGN_IDENTITY" "$APP"
+  codesign --force --deep --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$MACOS_SIGN_IDENTITY" "$APP"
   codesign --verify --strict "$APP"
 else
   # Ad-hoc signature (no Apple Developer ID): required for Apple Silicon.

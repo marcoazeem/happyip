@@ -64,6 +64,7 @@ HappyIP isn't code-signed with a paid certificate yet, so your OS will warn you 
 - **Flexible ranges:** `192.168.1.0/24`, `10.0.0.1-50`, `10.0.0.1 - 10.0.3.254`, wildcards (`10.20.*.*`), computer names (`fileserver01`), or several separated by commas. It auto-detects your network.
 - Sort by any column, filter as you type, right-click a row to copy IP / MAC / hostname / users, **Remote Desktop** straight into it (`mstsc` on Windows; the Microsoft *Windows App* on Mac), open its web page, browse its shares, or send **Wake-on-LAN**. Double-click a row for Remote Desktop (or the web page).
 - **mDNS, UPnP and SNMP:** on your own network HappyIP asks each device for its Bonjour (mDNS) name and services and its UPnP description; with **SNMP** switched on it also asks every live device, on any VLAN, for its description, name and location.
+- **Wi-Fi networks:** the *Wi-Fi networks* tab lists every access point nearby with its network name, BSSID and maker, signal strength, channel, band (2.4 / 5 / 6 GHz), channel width, security (Open, WEP, WPA2, WPA3, Enterprise…) and Wi-Fi standard, and marks the one you're connected to. Filter by band or text, sort by any column, *Repeat every 10 s* to watch the signal as you walk around, and save the list as CSV or JSON.
 - **IPv6 addresses:** each device's IPv6 addresses are listed next to its IPv4 address, matched by MAC from this computer's IPv6 neighbour table.
 - **What changed since last time:** HappyIP remembers the last complete scan of each range and marks devices that are **new**, **gone**, or **replaced** (same address, different MAC) in the Changes column.
 - **Pinned and recent ranges:** *Pin* keeps a range, with its port list, at the top of the Networks menu; the last few ranges scanned are listed there too.
@@ -71,6 +72,11 @@ HappyIP isn't code-signed with a paid certificate yet, so your OS will warn you 
 - **More row actions:** SSH, screen sharing (VNC), and *Scan this address again* to refresh one row. Select several rows with Shift- or Ctrl/⌘-click to copy them together.
 - **Keyboard:** `F5` or `Ctrl/⌘+Enter` starts a scan, `Esc` stops it, `Ctrl/⌘+F` jumps to the filter, `Ctrl/⌘+A` selects all rows, `Ctrl/⌘+C` copies the selected rows.
 - **Remembers your options:** range, ports, threads, timeout, checkboxes, filter, sort order, columns and window size are saved as you change them.
+
+<details>
+<summary>Wi-Fi networks tab</summary>
+<img src="docs/wifi.png" alt="HappyIP Wi-Fi networks tab listing nearby access points" width="100%">
+</details>
 
 ## Network report
 
@@ -106,6 +112,7 @@ happyip --cli 192.168.1.0/24 --report report.html  # ...and write the HTML repor
 happyip --cli 10.20.0.0/24 --csv scan.csv --json scan.json --ports "22, 80, 443" --timeout 500
 happyip --cli 10.20.0.0/24 --snmp public           # also ask live hosts over SNMP
 happyip --cli --help                               # all options
+happyip --wifi --csv wifi.csv                      # list nearby Wi-Fi networks (TSV), and save them as CSV
 happyip --demo                                     # open the app with fictional sample data
 happyip --software                                 # force CPU rendering
 ```
@@ -125,6 +132,7 @@ On Windows, `--cli` output is only visible from a debug build or when redirected
 - **SNMP** is off by default. It sends the community string you enter (usually `public`) to every live host; devices configured to report failed SNMP logins may raise an alert. The community is saved in `settings.ini` as plain text and is left out of *Copy diagnostics* unless it is `public`.
 - **How updates are checked:** the check is one HTTPS request to github.com for a small text file naming the latest version and the SHA-256 of each download; it sends nothing about you or your network. The download itself is fetched with the system's `curl` over HTTPS and is only installed if its checksum matches. If HappyIP sits in a folder you can't write to (e.g. `C:\Program Files`), the update says so and you can download it by hand instead. Turn the startup check off in the version menu, or with `check_updates=0` in `settings.ini`.
 - **Linux:** the scan uses the system's `ping` and `ip` tools; logged-in users, admin queries and Active Directory are Windows features.
+- **Wi-Fi networks and Location access:** macOS shows Wi-Fi network names and BSSIDs only to apps allowed to use Location Services, so HappyIP asks for it (*Allow Location access…* in the Wi-Fi tab); without it the other columns are still listed. Windows 11 (24H2 and later) only lets desktop apps scan for Wi-Fi when *Let desktop apps access your location* is on. HappyIP never reads or stores your location. On Linux the list comes from NetworkManager (`nmcli`), which reports signal as a percentage; on Windows Server, Wi-Fi needs the *Wireless LAN Service* feature.
 - **Device types are best-effort guesses.** The report's *Identified by* column shows the clues behind each one.
 - **Only scan networks you own or are authorized to scan.**
 
@@ -174,6 +182,8 @@ On Windows you can also just run `cargo build --release`, but note that Rust's s
 | `src/mdns.rs` | Bonjour (mDNS) name, services and model of a device |
 | `src/snmp.rs` | SNMP description, name and location |
 | `src/ipv6.rs` | IPv6 addresses from the OS neighbour table |
+| `src/wifi.rs` | Nearby Wi-Fi networks (Native Wifi API, CoreWLAN, nmcli) |
+| `src/wifi_view.rs` | The Wi-Fi networks tab |
 | `src/history.rs` | Previous scan of each range, and what changed |
 | `src/update.rs` | Self-update from GitHub Releases |
 | `src/report.rs` | HTML report |

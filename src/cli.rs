@@ -32,6 +32,8 @@ Options:
 Ports, timeout and threads default to what was last used in the window.
 
 Other commands:
+  happyip --wifi [--csv FILE] [--json FILE]
+                      list nearby Wi-Fi networks (and save them as CSV / JSON)
   happyip --version   show the version
   happyip --update    install the latest version from GitHub, if newer";
 
@@ -62,6 +64,60 @@ pub fn update() -> i32 {
             1
         }
     }
+}
+
+/// `happyip --wifi [--csv FILE] [--json FILE]`: print nearby Wi-Fi networks
+/// as TSV. Returns the process exit code.
+pub fn wifi(args: &[String]) -> i32 {
+    let opts = match parse_args(args) {
+        Ok(o) if o.help => {
+            println!("{USAGE}");
+            return 0;
+        }
+        Ok(o) if !o.range.is_empty() || o.report.is_some() => {
+            eprintln!("error: --wifi only takes --csv and --json\n\n{USAGE}");
+            return 2;
+        }
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("error: {e}\n\n{USAGE}");
+            return 2;
+        }
+    };
+    eprintln!("Scanning for Wi-Fi networks…");
+    let scan = match crate::wifi::scan() {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return 1;
+        }
+    };
+    if scan.location_blocked {
+        eprintln!("note: {}", crate::wifi::location_help().0);
+    }
+    println!("Network\tBSSID\tVendor\tSignal\tChannel\tBand\tWidth\tSecurity\tStandard\tConnected");
+    for ap in &scan.networks {
+        println!("{}", ap.row_text());
+    }
+    eprintln!("{} access points{}", scan.networks.len(), scan.interface.as_ref().map(|i| format!(" ({i})")).unwrap_or_default());
+
+    let rows: Vec<&crate::wifi::AccessPoint> = scan.networks.iter().collect();
+    let generated = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let mut exit = 0;
+    for (what, path, content) in [
+        ("CSV", &opts.csv, export::wifi_csv(&rows)),
+        ("JSON", &opts.json, export::wifi_json(&generated, scan.interface.as_deref(), &rows)),
+    ] {
+        let Some(path) = path else { continue };
+        match std::fs::write(path, content) {
+            Ok(()) => eprintln!("{what} written to {}", path.display()),
+            Err(e) => {
+                eprintln!("error writing {}: {e}", path.display());
+                exit = 1;
+            }
+        }
+    }
+    exit
 }
 
 #[derive(Debug, Default, PartialEq)]

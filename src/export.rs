@@ -1,6 +1,7 @@
 //! CSV and JSON exports of scan results.
 
 use crate::scanner::{AdminDetails, HostResult};
+use crate::wifi::AccessPoint;
 
 pub const CSV_HEADER: &str = "IP,IPv6,Status,Device Type,OS,Computer Name,Users,Domain,MAC,Vendor,Model,Network / Site,AD OU,AD Description,AD Last Logon,AD Account,Hostname,Stale DNS Name,NetBIOS Name,Ping,TTL,Open Ports,Web Banner,SSH Banner,HTTPS Certificate,UPnP,mDNS Services,SNMP Description,SNMP Location,Detected By,Change";
 
@@ -161,10 +162,92 @@ pub fn json(range: &str, generated: &str, rows: &[&HostResult]) -> String {
     )
 }
 
+pub const WIFI_CSV_HEADER: &str = "Network,BSSID,Vendor,Signal (dBm),Signal (%),Noise (dBm),Channel,Band,Width (MHz),Security,Standard,Connected";
+
+/// Nearby Wi-Fi access points as CSV.
+pub fn wifi_csv(rows: &[&AccessPoint]) -> String {
+    let mut out = String::from(WIFI_CSV_HEADER);
+    out.push('\n');
+    // Numbers are HappyIP's own, so a negative dBm value isn't escaped as
+    // if it were a formula: spreadsheets keep it a number.
+    let num = |v: Option<i64>| v.map(|v| v.to_string()).unwrap_or_default();
+    for ap in rows {
+        let fields = [
+            csv_escape(ap.ssid.as_deref().unwrap_or_default()),
+            csv_escape(ap.bssid.as_deref().unwrap_or_default()),
+            csv_escape(ap.vendor.as_deref().unwrap_or_default()),
+            num(ap.signal_dbm.map(i64::from)),
+            num(ap.signal_quality().map(i64::from)),
+            num(ap.noise_dbm.map(i64::from)),
+            num(ap.channel.map(i64::from)),
+            ap.band_text().into(),
+            num(ap.width_mhz.map(i64::from)),
+            csv_escape(ap.security.as_deref().unwrap_or_default()),
+            ap.standard_text().into(),
+            if ap.connected { "Yes" } else { "" }.into(),
+        ];
+        out.push_str(&fields.join(","));
+        out.push('\n');
+    }
+    out
+}
+
+/// Nearby Wi-Fi access points as one JSON document.
+pub fn wifi_json(generated: &str, interface: Option<&str>, rows: &[&AccessPoint]) -> String {
+    let num = |v: Option<i64>| v.map(|v| v.to_string()).unwrap_or_else(|| "null".into());
+    let networks: Vec<String> = rows
+        .iter()
+        .map(|ap| {
+            let fields = [
+                ("ssid", js_opt(ap.ssid.as_deref())),
+                ("bssid", js_opt(ap.bssid.as_deref())),
+                ("vendor", js_opt(ap.vendor.as_deref())),
+                ("signal_dbm", num(ap.signal_dbm.map(i64::from))),
+                ("signal_percent", num(ap.signal_quality().map(i64::from))),
+                ("noise_dbm", num(ap.noise_dbm.map(i64::from))),
+                ("channel", num(ap.channel.map(i64::from))),
+                ("band", js_opt(Some(ap.band_text()))),
+                ("width_mhz", num(ap.width_mhz.map(i64::from))),
+                ("security", js_opt(ap.security.as_deref())),
+                ("standard", js_opt(Some(ap.standard_text()))),
+                ("connected", ap.connected.to_string()),
+            ];
+            let body: Vec<String> = fields.iter().map(|(k, v)| format!("\"{k}\": {v}")).collect();
+            format!("    {{{}}}", body.join(", "))
+        })
+        .collect();
+    format!(
+        "{{\n  \"tool\": \"HappyIP {}\",\n  \"generated\": {},\n  \"interface\": {},\n  \"networks\": [\n{}\n  ]\n}}\n",
+        env!("CARGO_PKG_VERSION"),
+        js(generated),
+        js_opt(interface),
+        networks.join(",\n"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::net::Ipv4Addr;
+
+    #[test]
+    fn wifi_exports_have_every_network_and_escape_names() {
+        let scan = crate::demo::wifi();
+        let rows: Vec<&AccessPoint> = scan.networks.iter().collect();
+        let text = wifi_csv(&rows);
+        assert_eq!(text.lines().count(), rows.len() + 1);
+        let columns = WIFI_CSV_HEADER.split(',').count();
+        // Vendor names with a comma are quoted; count the others.
+        assert!(text.lines().filter(|l| !l.contains('"')).all(|l| l.split(',').count() == columns), "{text}");
+        assert!(text.contains("Corp-Office,00:15:6D:3A:20:11,Ubiquiti Inc,-48,100,-92,36,5 GHz,80,WPA2/WPA3 Personal,Wi-Fi 6 (802.11ax),Yes"));
+
+        let evil = AccessPoint { ssid: Some("=cmd|\"x\"\n".into()), ..Default::default() };
+        assert!(wifi_csv(&[&evil]).contains("\"'=cmd|\"\"x\"\"\n\""));
+        let json = wifi_json("now", Some("en0"), &[&evil]);
+        assert!(json.contains(r#""ssid": "=cmd|\"x\"\n""#), "{json}");
+        assert!(json.contains(r#""bssid": null"#) && json.contains(r#""interface": "en0""#));
+        assert_eq!(json.lines().filter(|l| l.starts_with("    {")).count(), 1);
+    }
 
     #[test]
     fn csv_neutralises_formulas_and_quotes() {

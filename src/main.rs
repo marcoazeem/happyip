@@ -20,9 +20,12 @@ mod sha256;
 mod snmp;
 mod ssdp;
 mod targets;
+mod theme;
 mod tls;
 mod update;
 mod util;
+mod wifi;
+mod wifi_view;
 mod wmi;
 
 use std::cmp::Ordering;
@@ -48,7 +51,7 @@ pub(crate) const DEFAULT_PORTS: &str = "22, 80, 135, 139, 443, 445, 548, 554, 63
 /// How long the Active Directory query may take (big domains, slow links).
 pub(crate) const AD_TIMEOUT: Duration = Duration::from_secs(120);
 /// Colour of error messages and rejected input.
-const ERROR_COLOR: Color32 = Color32::from_rgb(224, 82, 60);
+pub(crate) const ERROR_COLOR: Color32 = Color32::from_rgb(224, 82, 60);
 
 fn main() {
     diag::install_panic_hook();
@@ -59,6 +62,7 @@ fn main() {
         Some("--cli") => std::process::exit(cli::run(args.get(2..).unwrap_or_default())),
         Some("--version" | "-V") => println!("HappyIP {}", update::current_version()),
         Some("--update") => std::process::exit(cli::update()),
+        Some("--wifi") => std::process::exit(cli::wifi(args.get(2..).unwrap_or_default())),
         Some("--help" | "-h") => println!("{}\n\nWithout --cli, HappyIP opens its window (--demo shows sample data).", cli::USAGE),
         Some("--demo-report") => {
             let path = args.get(2).map(String::as_str).unwrap_or("happyip-demo-report.html");
@@ -87,7 +91,7 @@ fn main() {
         // Developer builds only: draw the demo window to an image file
         // (for the README screenshot) without opening a window.
         #[cfg(debug_assertions)]
-        Some("--screenshot") => screenshot(args.get(2).map(String::as_str).unwrap_or("happyip-screenshot.rgba")),
+        Some("--screenshot") => screenshot(args.get(2).map(String::as_str).unwrap_or("happyip-screenshot.rgba"), args.get(3).is_some_and(|a| a == "wifi")),
         Some(SOFTWARE_FLAG) => run_software(),
         _ => run_gpu(),
     }
@@ -95,15 +99,21 @@ fn main() {
 
 /// Render the window with the demo data off-screen and save the raw pixels
 /// ("<width> <height>\n" then RGBA bytes). `scripts/screenshots.sh` turns
-/// that into docs/app.png.
+/// that into docs/app.png (and, with `wifi`, the Wi-Fi tab into docs/wifi.png).
 #[cfg(debug_assertions)]
-fn screenshot(path: &str) {
+fn screenshot(path: &str, wifi: bool) {
     use egui_software_backend::{BufferMutRef, ColorFieldOrder, EguiSoftwareRender};
-    const SIZE: egui::Vec2 = egui::vec2(1860.0, 860.0);
     const SCALE: f32 = 2.0;
+    // HAPPYIP_SHOT_SIZE=1180x720 and HAPPYIP_SHOT_THEME=light, for checking
+    // the layout at other sizes.
+    let size = std::env::var("HAPPYIP_SHOT_SIZE")
+        .ok()
+        .and_then(|s| s.split_once('x').and_then(|(w, h)| Some(egui::vec2(w.parse().ok()?, h.parse().ok()?))))
+        .unwrap_or(egui::vec2(1860.0, 860.0));
+    let light = std::env::var("HAPPYIP_SHOT_THEME").is_ok_and(|t| t == "light");
 
     let ctx = egui::Context::default();
-    ctx.set_theme(egui::Theme::Dark);
+    ctx.set_theme(if light { egui::Theme::Light } else { egui::Theme::Dark });
     let mut app = App::new(ctx.clone());
     // Show the newer parts of the window: a selected device with its
     // details, and a set of columns that fits the picture.
@@ -113,13 +123,21 @@ fn screenshot(path: &str) {
     app.col_widths.insert(SortKey::Changes, 215.0);
     app.show_details = true;
     app.selected = HashSet::from([Ipv4Addr::new(10, 20, 0, 23)]);
+    if wifi {
+        app.view = View::Wifi;
+    }
 
-    let (w, h) = ((SIZE.x * SCALE) as usize, (SIZE.y * SCALE) as usize);
+    let (w, h) = ((size.x * SCALE) as usize, (size.y * SCALE) as usize);
     let mut pixels = vec![[0u8; 4]; w * h];
     let mut renderer = EguiSoftwareRender::new(ColorFieldOrder::Rgba);
-    // A few frames, so that sizes measured in one frame are used in the next.
-    for _ in 0..4 {
-        let mut input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SIZE)), ..Default::default() };
+    // A few frames, so that sizes measured in one frame are used in the
+    // next and short animations (scroll bars fading in) have finished.
+    for frame in 0..12 {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            time: Some(f64::from(frame) * 0.1),
+            ..Default::default()
+        };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(SCALE);
         let out = ctx.run_ui(input, |ui| app.draw(ui));
         let shapes = ctx.tessellate(out.shapes, out.pixels_per_point);
@@ -334,6 +352,13 @@ enum Input {
     Ports,
 }
 
+/// Which tab the window shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum View {
+    Devices,
+    Wifi,
+}
+
 /// Computer names in the range being looked up in DNS (off the UI thread,
 /// since each can take seconds), with the ports to scan once that's done.
 struct Resolving {
@@ -343,6 +368,8 @@ struct Resolving {
 
 struct App {
     ctx: egui::Context,
+    view: View,
+    wifi: wifi_view::WifiView,
     interfaces: Vec<LocalInterface>,
     /// Local, routed and (once loaded) AD networks, for the Networks menu
     /// and the Network / site column.
@@ -410,6 +437,7 @@ struct App {
 
 impl App {
     fn new(ctx: egui::Context) -> Self {
+        theme::install(&ctx);
         let demo = demo_mode();
         let saved = if demo { settings::Settings::default() } else { settings::load() };
         let interfaces = if demo {
@@ -424,6 +452,8 @@ impl App {
             .unwrap_or_else(|| "192.168.1.0/24".into());
         let sort = saved.sort.as_deref().and_then(SortKey::from_name).unwrap_or(SortKey::Ip);
         let mut app = Self {
+            view: View::Devices,
+            wifi: wifi_view::WifiView::new(ctx.clone(), demo),
             ctx,
             networks: Vec::new(),
             interfaces,
@@ -1289,6 +1319,18 @@ impl App {
             )
         });
         let typing = ui.ctx().memory(|m| m.focused().is_some());
+        if self.view == View::Wifi {
+            if start {
+                self.wifi.start();
+            }
+            if find {
+                self.wifi.focus_filter();
+            }
+            if copy && !typing {
+                self.wifi.copy_selected();
+            }
+            return;
+        }
         if start && !self.busy() {
             self.start_scan();
         } else if stop && self.busy() && !typing {
@@ -1305,84 +1347,117 @@ impl App {
         }
     }
 
+    /// App name and the Devices / Wi-Fi networks tabs.
+    fn header(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("HappyIP").size(17.0).strong());
+            ui.add_space(8.0);
+            let mut view = self.view;
+            let tabs = [
+                (View::Devices, "Devices", "Scan an IP range for computers, phones, printers and other devices"),
+                (View::Wifi, "Wi-Fi networks", "Nearby Wi-Fi networks and access points: signal, channel, band and security"),
+            ];
+            if theme::tabs(ui, &mut view, &tabs) {
+                self.view = view;
+                if view == View::Wifi {
+                    self.wifi.opened();
+                }
+            }
+        });
+    }
+
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         let scanning = self.busy();
         let error_text = |bad: bool| bad.then_some(ERROR_COLOR);
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label("IP range:");
-            let edit = ui.add_enabled(
-                !scanning,
-                egui::TextEdit::singleline(&mut self.range)
-                    .desired_width(280.0)
-                    .text_color_opt(error_text(self.bad_input == Some(Input::Range)))
-                    .hint_text("192.168.1.0/24, 10.0.0.1-50, 10.20.*.*, pc42"),
-            );
-            if edit.changed() && self.bad_input == Some(Input::Range) {
-                self.bad_input = None;
-            }
-            let edit = edit.on_hover_text("CIDR (10.20.0.0/24), ranges (10.0.0.1-50 or 10.0.0.1 - 10.0.3.254), wildcards (10.20.*.*) or computer names, separated by commas");
-            if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !scanning {
-                self.start_scan();
-            }
-            ui.add_enabled_ui(!scanning, |ui| self.networks_menu(ui));
-            let pinned = self.favourites.iter().any(|f| f.range == self.range.trim());
-            let pin = ui.small_button(if pinned { "Unpin" } else { "Pin" }).on_hover_text(if pinned {
-                "Remove this range from the Networks menu"
-            } else {
-                "Keep this range, with the ports below, at the top of the Networks menu"
-            });
-            if pin.clicked() {
-                self.toggle_favourite();
-            }
+        // Results can be exported as soon as every address has been
+        // scanned; admin details still arriving are simply not in yet.
+        let has_results = !self.results.is_empty() && self.resolving.is_none() && (self.scan.is_none() || self.hosts_done_in.is_some());
+        let (mut enter, mut start, mut stop, mut report, mut data) = (false, false, false, false, false);
 
-            ui.separator();
-            if scanning {
-                if ui.button(RichText::new("Stop").strong()).on_hover_text("Esc").clicked() {
-                    self.stop_scan();
+        // The range box takes whatever width the buttons leave.
+        egui::Sides::new().shrink_left().show(
+            ui,
+            |ui| {
+                ui.label("IP range");
+                let width = (ui.available_width() - 330.0).clamp(150.0, 560.0);
+                let edit = ui.add_enabled(
+                    !scanning,
+                    egui::TextEdit::singleline(&mut self.range)
+                        .desired_width(width)
+                        .text_color_opt(error_text(self.bad_input == Some(Input::Range)))
+                        .hint_text("192.168.1.0/24, 10.0.0.1-50, 10.20.*.*, pc42"),
+                );
+                if edit.changed() && self.bad_input == Some(Input::Range) {
+                    self.bad_input = None;
                 }
-            } else if ui.button(RichText::new("▶ Start").strong()).on_hover_text("F5, or Ctrl/⌘+Enter").clicked() {
-                self.start_scan();
-            }
-            // Results can be exported as soon as every address has been
-            // scanned; admin details still arriving are simply not in yet.
-            let has_results = !self.results.is_empty() && self.resolving.is_none() && (self.scan.is_none() || self.hosts_done_in.is_some());
-            if ui
-                .add_enabled(has_results, egui::Button::new(RichText::new("Export report…").strong()))
-                .on_hover_text("Save a formatted HTML report (device type, PC name, user, MAC, network, AD) and open it in your browser")
-                .clicked()
-            {
-                self.export_report();
-            }
-            if ui
-                .add_enabled(has_results, egui::Button::new("CSV / JSON…"))
-                .on_hover_text("Save the rows shown below as a spreadsheet (CSV), or as JSON by choosing a .json file name")
-                .clicked()
-            {
-                self.export_data();
-            }
-        });
+                let edit = edit.on_hover_text("CIDR (10.20.0.0/24), ranges (10.0.0.1-50 or 10.0.0.1 - 10.0.3.254), wildcards (10.20.*.*) or computer names, separated by commas");
+                enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !scanning;
+                ui.add_enabled_ui(!scanning, |ui| self.networks_menu(ui));
+                let pinned = self.favourites.iter().any(|f| f.range == self.range.trim());
+                let pin = ui.button(if pinned { "Unpin" } else { "Pin" }).on_hover_text(if pinned {
+                    "Remove this range from the Networks menu"
+                } else {
+                    "Keep this range, with the ports below, at the top of the Networks menu"
+                });
+                if pin.clicked() {
+                    self.toggle_favourite();
+                }
+                ui.separator();
+                if scanning {
+                    stop = ui.button(RichText::new("■ Stop").strong()).on_hover_text("Esc").clicked();
+                } else {
+                    start = ui.add(theme::primary(ui, "▶ Start scan")).on_hover_text("F5, or Ctrl/⌘+Enter").clicked();
+                }
+            },
+            |ui| {
+                data = ui
+                    .add_enabled(has_results, egui::Button::new("CSV / JSON…"))
+                    .on_hover_text("Save the rows shown below as a spreadsheet (CSV), or as JSON by choosing a .json file name")
+                    .clicked();
+                report = ui
+                    .add_enabled(has_results, egui::Button::new("Export report…"))
+                    .on_hover_text("Save a formatted HTML report (device type, PC name, user, MAC, network, AD) and open it in your browser")
+                    .clicked();
+            },
+        );
+        if start || enter {
+            self.start_scan();
+        }
+        if stop {
+            self.stop_scan();
+        }
+        if report {
+            self.export_report();
+        }
+        if data {
+            self.export_data();
+        }
 
-        ui.horizontal_wrapped(|ui| {
-            ui.add_enabled_ui(!scanning, |ui| {
-                ui.label("Threads:");
+        ui.add_space(2.0);
+        ui.add_enabled_ui(!scanning, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Scan").weak());
+                ui.label("Threads");
                 ui.add(egui::DragValue::new(&mut self.threads).range(1..=512));
-                ui.label("Timeout (ms):");
-                ui.add(egui::DragValue::new(&mut self.timeout_ms).range(100..=10_000).speed(10));
-                ui.label("Ports:");
+                ui.label("Timeout");
+                ui.add(egui::DragValue::new(&mut self.timeout_ms).range(100..=10_000).speed(10).suffix(" ms"));
+                ui.label("Ports");
                 let ports = ui.add(
                     egui::TextEdit::singleline(&mut self.ports)
-                        .desired_width(230.0)
+                        .desired_width((ui.available_width() - 70.0).clamp(160.0, 640.0))
                         .text_color_opt(error_text(self.bad_input == Some(Input::Ports)))
                         .hint_text("none"),
                 );
                 if ports.changed() && self.bad_input == Some(Input::Ports) {
                     self.bad_input = None;
                 }
-                if self.ports != DEFAULT_PORTS && ui.small_button("Reset").on_hover_text("Back to the default port list").clicked() {
+                if self.ports != DEFAULT_PORTS && ui.button("Reset").on_hover_text("Back to the default port list").clicked() {
                     self.ports = DEFAULT_PORTS.into();
                     self.bad_input = self.bad_input.filter(|i| *i != Input::Ports);
                 }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Look up").weak());
                 ui.checkbox(&mut self.resolve_names, "Hostnames");
                 ui.checkbox(&mut self.netbios, "NetBIOS (names & users)")
                     .on_hover_text("Asks each host for its computer name, workgroup and logged-in user over UDP 137. Works mainly for Windows and Samba hosts.");
@@ -1393,7 +1468,7 @@ impl App {
                     "Asks each live device for its description, name and location over SNMP (v2c and v1) with the community string given. Switches, routers, access points, printers and NAS boxes answer when SNMP is enabled on them, also across VLANs. Devices set to report failed logins may log the attempt.",
                 );
                 if self.snmp {
-                    ui.add(egui::TextEdit::singleline(&mut self.snmp_community).desired_width(70.0).char_limit(snmp::MAX_COMMUNITY).hint_text("community"))
+                    ui.add(egui::TextEdit::singleline(&mut self.snmp_community).desired_width(80.0).char_limit(snmp::MAX_COMMUNITY).hint_text("community"))
                         .on_hover_text("SNMP community string (usually \"public\" for read-only access). Saved in the settings file as plain text.");
                 }
                 if cfg!(windows) || demo_mode() {
@@ -1402,6 +1477,15 @@ impl App {
                     let ad = ui
                         .checkbox(&mut self.use_ad, "Active Directory")
                         .on_hover_text("Reads computer accounts (OS, OU, description, last logon) and Sites & Services subnets from your domain. Works as a normal domain user.");
+                    let (ad_label, ad_tip) = self.ad_status();
+                    if !ad_label.is_empty() {
+                        let text = RichText::new(&ad_label);
+                        let text = if ad_label.starts_with('⚠') { text.color(ERROR_COLOR) } else { text.weak() };
+                        let resp = ui.label(text);
+                        if !ad_tip.is_empty() {
+                            resp.on_hover_text(ad_tip);
+                        }
+                    }
                     if ad.changed() {
                         if self.use_ad {
                             self.load_ad();
@@ -1415,50 +1499,6 @@ impl App {
                     }
                 }
             });
-        });
-
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.show_dead, "Show dead hosts");
-            ui.label("Filter:");
-            let filter = ui
-                .add(egui::TextEdit::singleline(&mut self.filter).desired_width(200.0).hint_text("ip, name, mac, user, OU, site…"))
-                .on_hover_text("Ctrl/⌘+F");
-            if std::mem::take(&mut self.focus_filter) {
-                filter.request_focus();
-            }
-            if !self.filter.is_empty() && ui.small_button("Clear").clicked() {
-                self.filter.clear();
-            }
-            ui.separator();
-            ui.menu_button("Columns", |ui| {
-                for col in SortKey::ALL.into_iter().filter(|c| *c != SortKey::Ip) {
-                    let mut shown = !self.hidden.contains(&col);
-                    if ui.checkbox(&mut shown, col.title()).changed() {
-                        if shown {
-                            self.hidden.remove(&col);
-                        } else {
-                            self.hidden.insert(col);
-                        }
-                    }
-                }
-                ui.separator();
-                if ui.button("Show all, default widths").clicked() {
-                    self.hidden.clear();
-                    self.col_widths.clear();
-                    ui.close();
-                }
-            });
-            ui.checkbox(&mut self.show_details, "Details").on_hover_text("Show everything known about the selected device in a panel on the right");
-            let (ad_label, ad_tip) = self.ad_status();
-            if !ad_label.is_empty() {
-                ui.separator();
-                let text = RichText::new(&ad_label);
-                let text = if ad_label.starts_with('⚠') { text.color(ERROR_COLOR) } else { text.weak() };
-                let resp = ui.label(text);
-                if !ad_tip.is_empty() {
-                    resp.on_hover_text(ad_tip);
-                }
-            }
         });
 
         if self.rescan.is_none() && (self.scan.is_some() || (self.total > 0 && self.results.len() < self.total)) {
@@ -1478,7 +1518,51 @@ impl App {
         ui.add_space(4.0);
     }
 
+    /// Filter and view options, above the table.
+    fn table_bar(&mut self, ui: &mut egui::Ui) {
+        let App { filter, focus_filter, show_dead, hidden, col_widths, show_details, .. } = self;
+        egui::Sides::new().shrink_left().show(
+            ui,
+            |ui| {
+                let width = (ui.available_width() - if filter.is_empty() { 150.0 } else { 210.0 }).clamp(110.0, 380.0);
+                let edit = ui
+                    .add(egui::TextEdit::singleline(filter).desired_width(width).hint_text("🔍 Filter: ip, name, mac, user, OU, site…"))
+                    .on_hover_text("Ctrl/⌘+F");
+                if std::mem::take(focus_filter) {
+                    edit.request_focus();
+                }
+                if !filter.is_empty() && ui.button("Clear").clicked() {
+                    filter.clear();
+                }
+                ui.checkbox(show_dead, "Show dead hosts");
+            },
+            |ui| {
+                ui.toggle_value(show_details, "Details").on_hover_text("Show everything known about the selected device in a panel on the right");
+                ui.menu_button("Columns", |ui| {
+                    for col in SortKey::ALL.into_iter().filter(|c| *c != SortKey::Ip) {
+                        let mut shown = !hidden.contains(&col);
+                        if ui.checkbox(&mut shown, col.title()).changed() {
+                            if shown {
+                                hidden.remove(&col);
+                            } else {
+                                hidden.insert(col);
+                            }
+                        }
+                    }
+                    ui.separator();
+                    if ui.button("Show all, default widths").clicked() {
+                        hidden.clear();
+                        col_widths.clear();
+                        ui.close();
+                    }
+                });
+            },
+        );
+        ui.add_space(4.0);
+    }
+
     fn table(&mut self, ui: &mut egui::Ui) {
+        self.table_bar(ui);
         let rows = self.visible_rows();
         if rows.is_empty() {
             ui.centered_and_justified(|ui| {
@@ -1504,8 +1588,14 @@ impl App {
         let mut widths: Vec<(SortKey, f32)> = Vec::with_capacity(cols.len());
         let networks = &self.networks;
         let selected = &self.selected;
+        let alive_color = theme::palette(ui).good;
+        // Rows scroll within what's left after the header and the horizontal
+        // scroll bar, so the bar stays visible below the last row.
+        let body_height = (ui.available_height() - 26.0 - ui.spacing().scroll.allocated_width() - 6.0).max(48.0);
         egui::ScrollArea::horizontal().show(ui, |ui| {
             let mut table = TableBuilder::new(ui)
+                .min_scrolled_height(0.0)
+                .max_scroll_height(body_height)
                 // Each set of columns keeps its own layout.
                 .id_salt(cols.iter().map(|c| c.name()).collect::<Vec<_>>())
                 .striped(true)
@@ -1513,16 +1603,22 @@ impl App {
                 .sense(egui::Sense::click())
                 .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                 .column(Column::exact(16.0));
+            // The last column stretches, so the table always fills the window.
+            let last = cols.last().copied();
             for col in &cols {
                 let width = self.col_widths.get(col).copied().unwrap_or(col.default_width());
-                table = table.column(Column::initial(width).at_least(36.0).clip(true));
+                let column = if Some(*col) == last { Column::remainder().at_least(width.min(240.0)) } else { Column::initial(width).at_least(36.0) };
+                table = table.column(column.clip(true));
             }
             table
-                .header(22.0, |mut header| {
+                .header(26.0, |mut header| {
                     header.col(|_| {});
                     for &col in &cols {
                         header.col(|ui| {
-                            widths.push((col, ui.available_width()));
+                            // The stretched column's width isn't a choice to remember.
+                            if Some(col) != last {
+                                widths.push((col, ui.available_width()));
+                            }
                             let arrow = match self.sort {
                                 (s, true) if s == col => " ^",
                                 (s, false) if s == col => " v",
@@ -1535,11 +1631,11 @@ impl App {
                     }
                 })
                 .body(|body| {
-                    body.rows(20.0, rows.len(), |mut row| {
+                    body.rows(24.0, rows.len(), |mut row| {
                         let index = row.index();
                         let r = &self.results[rows[index]];
                         row.set_selected(selected.contains(&r.ip));
-                        let dot = if r.alive.is_some() { Color32::from_rgb(46, 180, 90) } else { Color32::from_gray(140) };
+                        let dot = if r.alive.is_some() { alive_color } else { Color32::from_gray(140) };
                         row.col(|ui| {
                             let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
                             ui.painter().circle_filled(rect.center(), 4.5, dot);
@@ -1615,20 +1711,34 @@ impl App {
             ui.label(RichText::new(hint).weak());
             return;
         };
-        ui.add_space(6.0);
-        ui.heading(r.display_name().unwrap_or_else(|| r.ip.to_string()));
+        let p = theme::palette(ui);
         ui.add_space(4.0);
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.add(egui::Label::new(RichText::new(r.display_name().unwrap_or_else(|| r.ip.to_string())).heading()).wrap());
+        let kind = r.device_text();
+        if !kind.is_empty() {
+            ui.label(RichText::new(kind).color(p.accent));
+        }
+        ui.add_space(6.0);
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             // Label above value: values such as IPv6 addresses and
             // descriptions need the panel's full width.
             for (label, value) in host_details(r) {
-                ui.label(RichText::new(label).weak().small());
+                if DETAIL_SECTIONS.contains(&label) {
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.add_space(2.0);
+                }
+                ui.label(RichText::new(label).small().weak());
                 ui.add(egui::Label::new(value).wrap());
-                ui.add_space(5.0);
+                ui.add_space(4.0);
             }
         });
     }
 }
+
+/// Details that start a new group in the details panel: identity, hardware,
+/// network, services, directory.
+const DETAIL_SECTIONS: [&str; 5] = ["Device", "MAC address", "Ping", "Web page", "AD OU"];
 
 /// One table cell.
 fn cell(ui: &mut egui::Ui, col: SortKey, r: &HostResult) {
@@ -1970,16 +2080,24 @@ impl App {
         self.poll_scan();
         self.shortcuts(ui);
 
-        egui::Panel::top("toolbar").show_inside(ui, |ui| self.toolbar(ui));
-        egui::Panel::bottom("status").show_inside(ui, |ui| {
-            ui.horizontal(|ui| {
-                // Errors stand out; everything else is plain.
-                if self.status.starts_with('⚠') {
-                    ui.label(RichText::new(&self.status).color(ERROR_COLOR).strong());
-                } else {
-                    ui.label(&self.status);
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        self.wifi.tick();
+        let p = theme::palette(ui);
+        egui::Panel::top("header").frame(theme::panel_frame(p.chrome, 12, 8)).show_separator_line(false).show_inside(ui, |ui| self.header(ui));
+        egui::Panel::top("toolbar").frame(theme::panel_frame(p.chrome, 12, 6)).show_inside(ui, |ui| match self.view {
+            View::Devices => self.toolbar(ui),
+            View::Wifi => self.wifi.toolbar(ui),
+        });
+        egui::Panel::bottom("status").frame(theme::panel_frame(p.chrome, 12, 4)).show_inside(ui, |ui| {
+            // Errors stand out; everything else is plain. A long message is
+            // cut short rather than running into the right-hand side.
+            let status = if self.view == View::Wifi { self.wifi.status() } else { self.status.clone() };
+            let text = if status.starts_with('⚠') { RichText::new(&status).color(ERROR_COLOR).strong() } else { RichText::new(&status) };
+            egui::Sides::new().shrink_left().show(
+                ui,
+                |ui| {
+                    ui.add(egui::Label::new(text).truncate()).on_hover_text(&status);
+                },
+                |ui| {
                     if ui
                         .small_button("Copy diagnostics")
                         .on_hover_text("Copies the version, settings and recent log (failed admin and Active Directory lookups, errors) to the clipboard, to check or send when something doesn't work")
@@ -1990,21 +2108,30 @@ impl App {
                     if !demo_mode() {
                         self.update_controls(ui);
                     }
-                    if !self.results.is_empty() {
-                        ui.label(format!(
+                    if self.view == View::Devices && !self.results.is_empty() {
+                        ui.label(RichText::new(format!(
                             "{} alive / {} scanned{}",
                             self.alive_count(),
                             self.results.len(),
                             if self.scan.is_some() { format!("  •  {:.1}s", self.elapsed) } else { String::new() }
-                        ));
+                        )).weak());
                     }
-                });
-            });
+                },
+            );
         });
-        if self.show_details {
-            egui::Panel::right("details").resizable(true).default_size(330.0).min_size(220.0).show_inside(ui, |ui| self.details(ui));
+        if self.view == View::Wifi {
+            egui::CentralPanel::default_margins().frame(theme::panel_frame(p.canvas, 12, 10)).show_inside(ui, |ui| self.wifi.table(ui));
+        } else {
+            if self.show_details {
+                egui::Panel::right("details")
+                    .frame(theme::panel_frame(p.chrome, 14, 10))
+                    .resizable(true)
+                    .default_size(330.0)
+                    .min_size(220.0)
+                    .show_inside(ui, |ui| self.details(ui));
+            }
+            egui::CentralPanel::default_margins().frame(theme::panel_frame(p.canvas, 12, 10)).show_inside(ui, |ui| self.table(ui));
         }
-        egui::CentralPanel::default_margins().show_inside(ui, |ui| self.table(ui));
 
         if self.busy() {
             // Keep the elapsed timer ticking even between results.
