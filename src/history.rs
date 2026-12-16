@@ -153,8 +153,17 @@ fn path(range: &str) -> Option<PathBuf> {
     Some(crate::settings::dir()?.join("history").join(format!("{readable}-{checksum:016x}.tsv")))
 }
 
+/// Another file kept for a range next to its last scan (`kind` is e.g.
+/// "devices" or "events"), in the same folder and with the same name scheme.
+pub fn side_file(range: &str, kind: &str) -> Option<PathBuf> {
+    let range = normalize(range);
+    let scan = path(&range)?;
+    let stem = scan.file_stem()?.to_string_lossy().into_owned();
+    Some(scan.with_file_name(format!("{stem}.{kind}.tsv")))
+}
+
 /// The range as typed, without differences that don't matter.
-fn normalize(range: &str) -> String {
+pub fn normalize(range: &str) -> String {
     range.split([',', ';']).map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(",").to_lowercase()
 }
 

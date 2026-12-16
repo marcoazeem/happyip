@@ -33,7 +33,7 @@
 
 There's nothing to install on Windows: it's a single portable `.exe`. On Mac, open the DMG and drag **HappyIP** into **Applications**. On Linux, unpack the archive and run `./happyip`, or `./install.sh` to add it to your applications menu.
 
-**Updates:** HappyIP checks GitHub for a newer version when it starts and shows an **Update to …** button in the bottom-right corner when there is one. One click downloads it, verifies it and installs it; nothing is installed without that click. The version menu next to it has *Check for updates* and a switch for the check at startup. From a terminal, `happyip --update` does the same.
+**Updates:** HappyIP checks GitHub for a newer version when it starts and shows **Update to …** at the bottom of the sidebar when there is one. One click downloads it, verifies it and installs it; nothing is installed without that click. *Settings* (the gear at the bottom of the sidebar) → *About* has *Check now* and a switch for the check at startup. From a terminal, `happyip --update` does the same.
 
 <details>
 <summary><b>First launch: "Windows protected your PC" / "Apple could not verify…"</b></summary>
@@ -58,7 +58,7 @@ HappyIP isn't code-signed with a paid certificate yet, so your OS will warn you 
 - **MAC address + manufacturer:** the full IEEE vendor registry (58,000+ entries) is built in, and works offline.
 - **Device type detection:** Windows PC/server, Mac, iPhone/iPad, Android, printer, IP camera, NAS, router, TV/media player, smart-home/IoT, Linux server. Hover a device in the app to see *why* it was classified that way.
 - **Active Directory (Windows):** as a normal domain user, HappyIP reads computer accounts (OS, OU, description, last logon, disabled accounts, domain controllers) and the Sites & Services subnets, and shows them next to each host.
-- **Networks menu:** pick what to scan from this computer's subnets, routed networks, Active Directory subnets and DNS reverse zones (Ctrl/⌘-click adds to the range).
+- **Networks in the sidebar:** pick what to scan from this computer's subnets, routed networks, Active Directory subnets and DNS reverse zones; double-click one to scan it (Ctrl/⌘-click adds it to the range).
 - **Reports:** one click exports a polished, searchable, sortable **HTML report** that opens in your browser and prints to PDF, with the network / site, AD details and a click-to-filter list of device types. **CSV** and **JSON** exports are also available.
 - **Works on old servers and VMs:** uses the GPU when available and automatically falls back to CPU rendering on machines without one (Windows Server 2012, Remote Desktop, VMs).
 - **Flexible ranges:** `192.168.1.0/24`, `10.0.0.1-50`, `10.0.0.1 - 10.0.3.254`, wildcards (`10.20.*.*`), computer names (`fileserver01`), or several separated by commas. It auto-detects your network.
@@ -66,11 +66,13 @@ HappyIP isn't code-signed with a paid certificate yet, so your OS will warn you 
 - **mDNS, UPnP and SNMP:** on your own network HappyIP asks each device for its Bonjour (mDNS) name and services and its UPnP description; with **SNMP** switched on it also asks every live device, on any VLAN, for its description, name and location.
 - **Wi-Fi networks:** the *Wi-Fi networks* tab lists every access point nearby with its network name, BSSID and maker, signal strength, channel, band (2.4 / 5 / 6 GHz), channel width, security (Open, WEP, WPA2, WPA3, Enterprise…) and Wi-Fi standard, and marks the one you're connected to. Filter by band or text, sort by any column, *Repeat every 10 s* to watch the signal as you walk around, and save the list as CSV or JSON.
 - **IPv6 addresses:** each device's IPv6 addresses are listed next to its IPv4 address, matched by MAC from this computer's IPv6 neighbour table.
+- **Watch a range:** *Watch* scans it again every 1, 5, 15, 30 or 60 minutes while HappyIP is open, and sends a system notification when a device that has never been seen there joins, or different hardware answers on a known address (optionally also when a device goes offline). The *Timeline* panel lists what happened, day by day, and each device's details show when it was first and last seen.
 - **What changed since last time:** HappyIP remembers the last complete scan of each range and marks devices that are **new**, **gone**, or **replaced** (same address, different MAC) in the Changes column.
-- **Pinned and recent ranges:** *Pin* keeps a range, with its port list, at the top of the Networks menu; the last few ranges scanned are listed there too.
+- **Pinned and recent ranges:** the star in the scan bar pins a range, with its port list, at the top of the sidebar; the last few ranges scanned are listed there too.
 - **Choose your columns:** hide or show columns from the *Columns* menu and drag them to size; *Details* opens a panel with everything known about the selected device.
 - **More row actions:** SSH, screen sharing (VNC), and *Scan this address again* to refresh one row. Select several rows with Shift- or Ctrl/⌘-click to copy them together.
 - **Keyboard:** `F5` or `Ctrl/⌘+Enter` starts a scan, `Esc` stops it, `Ctrl/⌘+F` jumps to the filter, `Ctrl/⌘+A` selects all rows, `Ctrl/⌘+C` copies the selected rows.
+- **Themes:** *Settings → Appearance* has six: System (follows light/dark mode), Graphite, Paper, Midnight, Forest and Sand.
 - **Remembers your options:** range, ports, threads, timeout, checkboxes, filter, sort order, columns and window size are saved as you change them.
 
 <details>
@@ -80,7 +82,7 @@ HappyIP isn't code-signed with a paid certificate yet, so your OS will warn you 
 
 ## Network report
 
-**Export report…** creates a single self-contained HTML file. Share it, archive it, or print it to PDF.
+**Export → HTML report…** creates a single self-contained HTML file. Share it, archive it, or print it to PDF.
 
 <p align="center">
   <img src="docs/report-light.png" alt="HappyIP HTML network inventory report" width="100%">
@@ -126,11 +128,11 @@ On Windows, `--cli` output is only visible from a debug build or when redirected
 - **Logged-in users on other PCs** need **Admin queries**. Modern Windows rarely advertises the user over NetBIOS. Phones, Macs and IoT devices don't expose users at all.
 - **MAC addresses on macOS:** recent macOS versions may hide hardware addresses from apps (the ARP table comes back empty). The MAC and Vendor columns can then be blank on Mac. Windows is unaffected.
 - **Remote Desktop** connects by DNS name when one is known, so domain accounts sign in with Kerberos (no certificate warning on domain PCs). Your account needs RDP access on the target (e.g. member of *Remote Desktop Users* or a local admin).
-- **When something doesn't work:** errors appear in red in the status bar. **Copy diagnostics** (bottom right) copies the version, settings and recent log to the clipboard, including why admin or Active Directory lookups failed for each PC. The log is `happyip.log` next to `settings.ini`, in `%APPDATA%\HappyIP` on Windows and `~/Library/Application Support/HappyIP` on macOS.
+- **When something doesn't work:** errors appear in red in the status bar. **Copy diagnostics** (*Settings → About*) copies the version, settings and recent log to the clipboard, including why admin or Active Directory lookups failed for each PC. The log is `happyip.log` next to `settings.ini`, in `%APPDATA%\HappyIP` on Windows and `~/Library/Application Support/HappyIP` on macOS.
 - **Firewalls that answer for empty addresses:** when nearly every unused address in a subnet "answers" identically over TCP only (all ports refused, or only web ports open), HappyIP treats those as a firewall or proxy replying and shows them as not alive ("Firewall reply").
 - **IPv6:** HappyIP scans IPv4 ranges. An IPv6 subnet is far too large to scan address by address, so IPv6 addresses are collected for the devices found over IPv4 (when their MAC is known); devices that only speak IPv6 are not listed.
 - **SNMP** is off by default. It sends the community string you enter (usually `public`) to every live host; devices configured to report failed SNMP logins may raise an alert. The community is saved in `settings.ini` as plain text and is left out of *Copy diagnostics* unless it is `public`.
-- **How updates are checked:** the check is one HTTPS request to github.com for a small text file naming the latest version and the SHA-256 of each download; it sends nothing about you or your network. The download itself is fetched with the system's `curl` over HTTPS and is only installed if its checksum matches. If HappyIP sits in a folder you can't write to (e.g. `C:\Program Files`), the update says so and you can download it by hand instead. Turn the startup check off in the version menu, or with `check_updates=0` in `settings.ini`.
+- **How updates are checked:** the check is one HTTPS request to github.com for a small text file naming the latest version and the SHA-256 of each download; it sends nothing about you or your network. The download itself is fetched with the system's `curl` over HTTPS and is only installed if its checksum matches. If HappyIP sits in a folder you can't write to (e.g. `C:\Program Files`), the update says so and you can download it by hand instead. Turn the startup check off in *Settings → About*, or with `check_updates=0` in `settings.ini`.
 - **Linux:** the scan uses the system's `ping` and `ip` tools; logged-in users, admin queries and Active Directory are Windows features.
 - **Wi-Fi networks and Location access:** macOS shows Wi-Fi network names and BSSIDs only to apps allowed to use Location Services, so HappyIP asks for it (*Allow Location access…* in the Wi-Fi tab); without it the other columns are still listed. Windows 11 (24H2 and later) only lets desktop apps scan for Wi-Fi when *Let desktop apps access your location* is on. HappyIP never reads or stores your location. On Linux the list comes from NetworkManager (`nmcli`), which reports signal as a percentage; on Windows Server, Wi-Fi needs the *Wireless LAN Service* feature.
 - **Device types are best-effort guesses.** The report's *Identified by* column shows the clues behind each one.

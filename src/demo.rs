@@ -107,6 +107,33 @@ pub fn results() -> Vec<HostResult> {
     out
 }
 
+/// A week of watching the demo network: every device with when it was first
+/// and last seen, and a few things that happened, ending with this scan.
+pub fn ledger(results: &[HostResult]) -> crate::watch::Ledger {
+    use crate::watch::{Device, Event, EventKind, Ledger, key, label};
+    const NOW: &str = "2026-11-10 15:30";
+    let mut l = Ledger::default();
+    for r in results.iter().filter(|r| r.alive.is_some()) {
+        let first = if r.ip.octets()[3] == 57 { NOW } else { "2026-11-03 09:12" };
+        l.devices.insert(
+            key(r.ip, r.mac.as_deref()),
+            Device { first_seen: first.into(), last_seen: NOW.into(), online: true, ip: r.ip, mac: r.mac.clone(), name: label(r) },
+        );
+    }
+    let ip = |last| Ipv4Addr::new(10, 20, 0, last);
+    let ev = |when: &str, kind, last, label: &str| Event { when: when.into(), kind, ip: ip(last), mac: None, label: label.into() };
+    l.events = vec![
+        ev("2026-11-07 18:05", EventKind::Left, 52, "iphone"),
+        ev("2026-11-08 08:47", EventKind::Back, 52, "iphone"),
+        ev("2026-11-09 11:20", EventKind::Left, 61, "sonos-lobby"),
+        ev("2026-11-09 11:35", EventKind::Back, 61, "sonos-lobby"),
+        ev(NOW, EventKind::Replaced, 40, "IP camera"),
+        ev(NOW, EventKind::Left, 44, "LAPTOP-INTERN3"),
+        ev(NOW, EventKind::Joined, 57, "galaxy-s24"),
+    ];
+    l
+}
+
 /// What the previous scan is compared with, for the status bar.
 pub const CHANGES: &str = "since 2026-11-10 14:00: 1 new, 1 gone, 1 replaced";
 
@@ -184,7 +211,9 @@ pub fn wifi() -> crate::wifi::WifiScan {
             ..Default::default()
         })
         .collect();
-    WifiScan { interface: Some("Wi-Fi".into()), networks, location_blocked: false }
+    // HAPPYIP_SHOT_SCENE=location: as if Location access hid the names, to check the notice.
+    let location_blocked = cfg!(debug_assertions) && std::env::var("HAPPYIP_SHOT_SCENE").is_ok_and(|s| s == "location");
+    WifiScan { interface: Some("Wi-Fi".into()), networks, location_blocked }
 }
 
 #[cfg(test)]

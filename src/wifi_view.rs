@@ -255,7 +255,7 @@ impl WifiView {
             |ui| {
                 if self.busy() {
                     ui.add_enabled(false, egui::Button::new(RichText::new("Scanning…").strong()));
-                    ui.spinner();
+                    crate::mascot::van_bar(ui, "wifi", 90.0, None);
                 } else {
                     scan = ui.add(theme::primary(ui, "▶ Scan")).on_hover_text("F5, or Ctrl/⌘+Enter").clicked();
                 }
@@ -319,17 +319,16 @@ impl WifiView {
         egui::Sides::new().shrink_left().show(
             ui,
             |ui| {
-                let width = (ui.available_width() - 260.0).clamp(140.0, 360.0);
-                let filter = ui
-                    .add(egui::TextEdit::singleline(&mut self.filter).desired_width(width).hint_text("🔍 Filter: name, BSSID, vendor, WPA3…"))
-                    .on_hover_text("Ctrl/⌘+F");
+                ui.set_min_height(34.0);
+                ui.spacing_mut().item_spacing.x = 10.0;
+                let width = (ui.available_width() - 260.0).clamp(180.0, 400.0);
+                let filter = theme::search_field(ui, &mut self.filter, "Filter networks", width)
+                    .on_hover_text("Matches name, BSSID, maker, security (WPA3…) and more. Ctrl/⌘+F");
                 if std::mem::take(&mut self.focus_filter) {
                     filter.request_focus();
                 }
-                if !self.filter.is_empty() && ui.button("Clear").clicked() {
-                    self.filter.clear();
-                }
                 egui::ComboBox::from_id_salt("wifi-band")
+                    .height(240.0)
                     .selected_text(self.band.map(Band::label).unwrap_or("All bands"))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut self.band, None, "All bands");
@@ -344,7 +343,7 @@ impl WifiView {
                 }
             },
         );
-        ui.add_space(4.0);
+        ui.add_space(8.0);
     }
 
     pub fn table(&mut self, ui: &mut egui::Ui) {
@@ -446,30 +445,43 @@ impl WifiView {
         }
     }
 
+    /// A notice when Location access hides network names: a title and the
+    /// reason on the left, the button that fixes it on the right.
     fn location_banner(&mut self, ui: &mut egui::Ui) {
         let (text, button) = wifi::location_help();
         let p = theme::palette(ui);
         egui::Frame::new()
-            .fill(p.warn.gamma_multiply(0.12))
-            .stroke(egui::Stroke::new(1.0, p.warn.gamma_multiply(0.5)))
-            .corner_radius(8)
-            .inner_margin(egui::Margin::symmetric(12, 8))
+            .fill(p.warn.gamma_multiply(0.10))
+            .stroke(egui::Stroke::new(1.0, p.warn.gamma_multiply(0.45)))
+            .corner_radius(12)
+            .inner_margin(egui::Margin::symmetric(16, 12))
             .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("⚠").color(p.warn));
-                ui.label(text);
-                if ui.button(button).clicked() {
-                    match wifi::fix_location() {
-                        Ok(msg) => {
-                            self.note = Some(msg);
-                            self.awaiting_location = wifi::location_allowed().is_some();
+                ui.horizontal(|ui| {
+                    ui.set_min_height(40.0);
+                    ui.label(theme::icon(theme::icon::WARNING, 20.0).color(p.warn));
+                    ui.add_space(6.0);
+                    let button_w = ui.fonts_mut(|f| f.layout_no_wrap(button.to_string(), egui::FontId::proportional(14.0), egui::Color32::WHITE).size().x) + 40.0;
+                    let text_w = (ui.available_width() - button_w - 16.0).max(160.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(text_w);
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(theme::heading("Network names are hidden", 14.5));
+                        ui.add(egui::Label::new(RichText::new(text).weak()).wrap());
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add(egui::Button::new(button).min_size(egui::vec2(0.0, 32.0))).clicked() {
+                            match wifi::fix_location() {
+                                Ok(msg) => {
+                                    self.note = Some(msg);
+                                    self.awaiting_location = wifi::location_allowed().is_some();
+                                }
+                                Err(e) => self.note = Some(format!("⚠ {e}")),
+                            }
                         }
-                        Err(e) => self.note = Some(format!("⚠ {e}")),
-                    }
-                }
+                    });
+                });
             });
-        });
-        ui.add_space(4.0);
+        ui.add_space(8.0);
     }
 
     fn export(&mut self) {

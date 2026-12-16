@@ -38,6 +38,12 @@ pub struct Settings {
     pub recent: Vec<String>,
     /// Ranges pinned to the Networks menu, with the ports to scan there.
     pub favourites: Vec<Favourite>,
+    /// The theme's name (see `theme::ThemeChoice`); none means System.
+    pub theme: Option<String>,
+    /// Minutes between scans when watching a range.
+    pub watch_minutes: u32,
+    /// Also alert when a watched device goes offline.
+    pub alert_offline: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -74,6 +80,9 @@ impl Default for Settings {
             column_widths: Vec::new(),
             recent: Vec::new(),
             favourites: Vec::new(),
+            theme: None,
+            watch_minutes: 5,
+            alert_offline: false,
         }
     }
 }
@@ -164,6 +173,13 @@ fn parse(text: &str) -> Settings {
                 (!range.trim().is_empty()).then(|| Favourite { range: range.trim().to_string(), ports: ports.trim().to_string() })
             })
             .collect(),
+        theme: text("theme"),
+        watch_minutes: map
+            .get("watch_minutes")
+            .and_then(|v| v.parse().ok())
+            .filter(|m| crate::watch::INTERVALS.contains(m))
+            .unwrap_or(d.watch_minutes),
+        alert_offline: flag("alert_offline", d.alert_offline),
     }
 }
 
@@ -174,7 +190,10 @@ pub fn serialize(s: &Settings) -> String {
     // List items can't hold their separators; ranges and ports never do.
     let item = |v: &str| v.replace(['\r', '\n', '|', '~'], " ");
     let lists = format!(
-        "check_updates={}\ndiscovery={}\nsnmp={}\nsnmp_community={}\nfilter={}\ndetails={}\nhidden={}\nwidths={}\nrecent={}\nfavourites={}\n",
+        "theme={}\nwatch_minutes={}\nalert_offline={}\ncheck_updates={}\ndiscovery={}\nsnmp={}\nsnmp_community={}\nfilter={}\ndetails={}\nhidden={}\nwidths={}\nrecent={}\nfavourites={}\n",
+        clean(&s.theme),
+        s.watch_minutes,
+        b(s.alert_offline),
         b(s.check_updates),
         b(s.discovery),
         b(s.snmp),
@@ -235,6 +254,9 @@ mod tests {
                 Favourite { range: "10.20.0.0/24, 10.30.*.*".into(), ports: "22, 80, 443".into() },
                 Favourite { range: "fileserver01".into(), ports: String::new() },
             ],
+            theme: Some("Midnight".into()),
+            watch_minutes: 15,
+            alert_offline: true,
         };
         assert_eq!(parse(&serialize(&s)), s);
         // Junk and out-of-range values fall back to defaults.

@@ -1,6 +1,6 @@
 [package]
 name = "happyip"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2024"
 description = "Fast LAN scanner for Windows, macOS and Linux: IPs, MACs, vendors, logged-in users, device types and HTML reports"
 license = "MIT"
@@ -13,6 +13,7 @@ eframe = "0.34"
 egui_extras = "0.34"
 egui_software_backend = "0.0.3"
 if-addrs = "0.15.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
 mac_address = "1.2.1"
 rfd = "0.17.2"
 socket2 = "0.6"

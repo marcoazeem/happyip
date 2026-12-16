@@ -1475,7 +1475,7 @@ dependencies = [
 
 [[package]]
 name = "happyip"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "dns-lookup",
@@ -1483,6 +1483,7 @@ dependencies = [
  "egui_extras",
  "egui_software_backend",
  "if-addrs",
+ "image",
  "libc",
  "mac_address",
  "rfd",
